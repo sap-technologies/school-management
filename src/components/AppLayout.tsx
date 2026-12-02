@@ -8,6 +8,8 @@ import {
   ClipboardCheck,
   FileText,
   Wallet,
+  Briefcase,
+  CalendarRange,
   Settings,
   LogOut,
   Sun,
@@ -26,6 +28,8 @@ const navItems = [
   { to: '/attendance', label: 'Attendance', icon: ClipboardCheck },
   { to: '/exams', label: 'Exams & Marks', icon: FileText },
   { to: '/fees', label: 'Fees', icon: Wallet },
+  { to: '/staff', label: 'Staff', icon: Briefcase },
+  { to: '/terms', label: 'Academic Terms', icon: CalendarRange },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

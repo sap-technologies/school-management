@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, FileText, Trash2 } from 'lucide-react';
+import { Plus, FileText, Trash2, Printer } from 'lucide-react';
 import { supabase, formatMoney } from '../lib/supabase';
-import type { Exam, Mark, SchoolClass, Subject, Student } from '../lib/supabase';
+import type { Exam, Mark, SchoolClass, Subject, Student, Term } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { PageHeader, Spinner, ErrorNote, EmptyState, Modal, Field } from '../components/ui';
+import ReportCard from '../components/ReportCard';
 
 function gradeFor(percent: number): { grade: string; color: string } {
   if (percent >= 80) return { grade: 'A', color: 'text-emerald-600 dark:text-emerald-400' };
@@ -18,6 +19,7 @@ export default function Exams() {
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [terms, setTerms] = useState<Term[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +30,8 @@ export default function Exams() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: '', class_id: '', subject_id: '', max_marks: '100', exam_date: '' });
+  const [reportStudent, setReportStudent] = useState<Student | null>(null);
+  const [form, setForm] = useState({ name: '', class_id: '', subject_id: '', term_id: '', max_marks: '100', exam_date: '' });
 
   const canEdit =
     profile?.role === 'school_owner' ||
@@ -40,17 +43,20 @@ export default function Exams() {
     if (!school) return;
     setLoading(true);
     setError(null);
-    const [e, c, s] = await Promise.all([
+    const [e, c, s, t] = await Promise.all([
       supabase.from('exams').select('*').order('created_at', { ascending: false }),
       supabase.from('classes').select('*').order('name'),
       supabase.from('subjects').select('*').order('name'),
+      supabase.from('academic_terms').select('*').order('start_date', { ascending: true, nullsFirst: false }),
     ]);
     if (e.error) setError(e.error.message);
     if (c.error) setError(c.error.message);
     if (s.error) setError(s.error.message);
+    if (t.error) setError(t.error.message);
     setExams(e.data ?? []);
     setClasses(c.data ?? []);
     setSubjects(s.data ?? []);
+    setTerms(t.data ?? []);
     setLoading(false);
   };
 
@@ -106,6 +112,7 @@ export default function Exams() {
       name: form.name,
       class_id: form.class_id || null,
       subject_id: form.subject_id || null,
+      term_id: form.term_id || null,
       max_marks: Number(form.max_marks) || 100,
       exam_date: form.exam_date || null,
     });
@@ -115,7 +122,7 @@ export default function Exams() {
       return;
     }
     setModalOpen(false);
-    setForm({ name: '', class_id: '', subject_id: '', max_marks: '100', exam_date: '' });
+    setForm({ name: '', class_id: '', subject_id: '', term_id: '', max_marks: '100', exam_date: '' });
     void load();
   };
 
@@ -130,8 +137,9 @@ export default function Exams() {
     () => ({
       className: (id: string | null) => classes.find((c) => c.id === id)?.name ?? 'All classes',
       subjectName: (id: string | null) => subjects.find((s) => s.id === id)?.name ?? 'General',
+      termName: (id: string | null) => terms.find((t) => t.id === id)?.name ?? null,
     }),
-    [classes, subjects]
+    [classes, subjects, terms]
   );
 
   if (selectedExam) {
@@ -160,6 +168,7 @@ export default function Exams() {
                   <th className="table-head">Score</th>
                   <th className="table-head">%</th>
                   <th className="table-head">Grade</th>
+                  <th className="table-head text-right">Report</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -187,6 +196,11 @@ export default function Exams() {
                       </td>
                       <td className="table-cell">{percent === null ? '—' : `${Math.round(percent)}%`}</td>
                       <td className={`table-cell font-bold ${g?.color ?? ''}`}>{g?.grade ?? '—'}</td>
+                      <td className="table-cell text-right">
+                        <button className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setReportStudent(s)}>
+                          Report card
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -267,6 +281,7 @@ export default function Exams() {
               </p>
               <p className="mt-1 text-xs text-slate-400">
                 Out of {Number(e.max_marks)}
+                {examMeta.termName(e.term_id) ? ` · ${examMeta.termName(e.term_id)}` : ''}
                 {e.exam_date ? ` · ${e.exam_date}` : ''}
               </p>
             </button>
@@ -312,14 +327,15 @@ export default function Exams() {
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Total marks">
-              <input
-                type="number"
-                min={1}
-                className="input"
-                value={form.max_marks}
-                onChange={(e) => setForm({ ...form, max_marks: e.target.value })}
-              />
+            <Field label="Term (optional)">
+              <select className="input" value={form.term_id} onChange={(e) => setForm({ ...form, term_id: e.target.value })}>
+                <option value="">None</option>
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="Date">
               <input
@@ -330,6 +346,15 @@ export default function Exams() {
               />
             </Field>
           </div>
+          <Field label="Total marks">
+            <input
+              type="number"
+              min={1}
+              className="input"
+              value={form.max_marks}
+              onChange={(e) => setForm({ ...form, max_marks: e.target.value })}
+            />
+          </Field>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>
               Cancel
@@ -340,6 +365,15 @@ export default function Exams() {
           </div>
         </form>
       </Modal>
+
+      <ReportCard
+        open={reportStudent !== null}
+        onClose={() => setReportStudent(null)}
+        student={reportStudent}
+        school={school}
+        classes={classes}
+        exams={exams}
+      />
     </div>
   );
 }

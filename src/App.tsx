@@ -9,6 +9,8 @@ import Classes from './pages/Classes';
 import AttendancePage from './pages/Attendance';
 import Exams from './pages/Exams';
 import Fees from './pages/Fees';
+import Staff from './pages/Staff';
+import Terms from './pages/Terms';
 import Settings from './pages/Settings';
 import { Spinner } from './components/ui';
 
@@ -33,6 +35,8 @@ function ProtectedApp() {
         <Route path="/attendance" element={<AttendancePage />} />
         <Route path="/exams" element={<Exams />} />
         <Route path="/fees" element={<Fees />} />
+        <Route path="/staff" element={<Staff />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

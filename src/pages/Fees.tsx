@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Plus, Wallet, Trash2 } from 'lucide-react';
+import { Plus, Wallet, Trash2, ListChecks } from 'lucide-react';
 import { supabase, formatMoney } from '../lib/supabase';
-import type { Invoice, Payment, Student } from '../lib/supabase';
+import type { FeeStructure, Invoice, Payment, SchoolClass, Student, Term } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { PageHeader, Spinner, ErrorNote, EmptyState, Modal, Field, StatusBadge } from '../components/ui';
 
@@ -10,14 +10,19 @@ export default function Fees() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [feeItems, setFeeItems] = useState<FeeStructure[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [terms, setTerms] = useState<Term[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [invoiceModal, setInvoiceModal] = useState(false);
   const [payModal, setPayModal] = useState<Invoice | null>(null);
+  const [feeModal, setFeeModal] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [invoiceForm, setInvoiceForm] = useState({ student_id: '', total_amount: '' });
+  const [feeForm, setFeeForm] = useState({ title: '', amount: '', class_id: '', term_id: '' });
+  const [invoiceForm, setInvoiceForm] = useState({ student_id: '', fee_item: '', total_amount: '', term_id: '' });
   const [payForm, setPayForm] = useState({ amount: '', method: 'cash' as Payment['method'], reference: '' });
 
   const canManage =
@@ -27,17 +32,26 @@ export default function Fees() {
     if (!school) return;
     setLoading(true);
     setError(null);
-    const [i, p, s] = await Promise.all([
+    const [i, p, s, f, c, t] = await Promise.all([
       supabase.from('invoices').select('*').order('created_at', { ascending: false }),
       supabase.from('payments').select('*').order('paid_at', { ascending: false }),
       supabase.from('students').select('*').order('first_name'),
+      supabase.from('fee_structures').select('*').order('title'),
+      supabase.from('classes').select('*').order('name'),
+      supabase.from('academic_terms').select('*').order('start_date', { ascending: true, nullsFirst: false }),
     ]);
     if (i.error) setError(i.error.message);
     if (p.error) setError(p.error.message);
     if (s.error) setError(s.error.message);
+    if (f.error) setError(f.error.message);
+    if (c.error) setError(c.error.message);
+    if (t.error) setError(t.error.message);
     setInvoices(i.data ?? []);
     setPayments(p.data ?? []);
     setStudents(s.data ?? []);
+    setFeeItems(f.data ?? []);
+    setClasses(c.data ?? []);
+    setTerms(t.data ?? []);
     setLoading(false);
   };
 
@@ -55,10 +69,14 @@ export default function Fees() {
     e.preventDefault();
     if (!school) return;
     setSaving(true);
+    const amount = invoiceForm.fee_item
+      ? Number(feeItems.find((f) => f.id === invoiceForm.fee_item)?.amount ?? 0)
+      : Number(invoiceForm.total_amount) || 0;
     const { error: err } = await supabase.from('invoices').insert({
       school_id: school.id,
       student_id: invoiceForm.student_id,
-      total_amount: Number(invoiceForm.total_amount) || 0,
+      term_id: invoiceForm.term_id || null,
+      total_amount: amount,
       paid_amount: 0,
       status: 'unpaid',
     });
@@ -68,7 +86,35 @@ export default function Fees() {
       return;
     }
     setInvoiceModal(false);
-    setInvoiceForm({ student_id: '', total_amount: '' });
+    setInvoiceForm({ student_id: '', fee_item: '', total_amount: '', term_id: '' });
+    void load();
+  };
+
+  const saveFeeItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!school) return;
+    setSaving(true);
+    const { error: err } = await supabase.from('fee_structures').insert({
+      school_id: school.id,
+      title: feeForm.title,
+      amount: Number(feeForm.amount) || 0,
+      class_id: feeForm.class_id || null,
+      term_id: feeForm.term_id || null,
+    });
+    setSaving(false);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setFeeModal(false);
+    setFeeForm({ title: '', amount: '', class_id: '', term_id: '' });
+    void load();
+  };
+
+  const removeFeeItem = async (f: FeeStructure) => {
+    if (!confirm(`Delete fee item "${f.title}"?`)) return;
+    const { error: err } = await supabase.from('fee_structures').delete().eq('id', f.id);
+    if (err) setError(err.message);
     void load();
   };
 
@@ -141,9 +187,14 @@ export default function Fees() {
         subtitle="Invoices and payments for school fees."
         action={
           canManage ? (
-            <button className="btn-primary" onClick={() => setInvoiceModal(true)}>
-              <Plus className="h-4 w-4" /> New invoice
-            </button>
+            <div className="flex gap-2">
+              <button className="btn-secondary" onClick={() => setFeeModal(true)}>
+                <ListChecks className="h-4 w-4" /> Fee items
+              </button>
+              <button className="btn-primary" onClick={() => setInvoiceModal(true)}>
+                <Plus className="h-4 w-4" /> New invoice
+              </button>
+            </div>
           ) : undefined
         }
       />
@@ -269,16 +320,45 @@ export default function Fees() {
               ))}
             </select>
           </Field>
+          <Field label="Fee item (optional)">
+            <select
+              className="input"
+              value={invoiceForm.fee_item}
+              onChange={(e) => setInvoiceForm({ ...invoiceForm, fee_item: e.target.value })}
+            >
+              <option value="">Custom amount</option>
+              {feeItems.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.title} — {formatMoney(Number(f.amount), currency)}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label={`Amount (${currency})`}>
             <input
               type="number"
               min={0}
               step="0.01"
               className="input"
-              value={invoiceForm.total_amount}
+              value={invoiceForm.fee_item ? String(feeItems.find((f) => f.id === invoiceForm.fee_item)?.amount ?? '') : invoiceForm.total_amount}
               onChange={(e) => setInvoiceForm({ ...invoiceForm, total_amount: e.target.value })}
+              disabled={invoiceForm.fee_item !== ''}
               required
             />
+          </Field>
+          <Field label="Term (optional)">
+            <select
+              className="input"
+              value={invoiceForm.term_id}
+              onChange={(e) => setInvoiceForm({ ...invoiceForm, term_id: e.target.value })}
+            >
+              <option value="">None</option>
+              {terms.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </Field>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setInvoiceModal(false)}>
@@ -289,6 +369,96 @@ export default function Fees() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={feeModal} title="Fee items" onClose={() => setFeeModal(false)}>
+        <div className="space-y-4">
+          {feeItems.length > 0 && (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {feeItems.map((f) => (
+                <div key={f.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900 dark:text-white">{f.title}</p>
+                    <p className="text-xs text-slate-400">
+                      {f.class_id ? classes.find((c) => c.id === f.class_id)?.name ?? '—' : 'All classes'}
+                      {f.term_id ? ` · ${terms.find((t) => t.id === f.term_id)?.name ?? ''}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      {formatMoney(Number(f.amount), currency)}
+                    </span>
+                    <button
+                      onClick={() => void removeFeeItem(f)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950"
+                      aria-label="Delete fee item"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <form onSubmit={saveFeeItem} className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Add a fee item</p>
+            <Field label="Title">
+              <input
+                className="input"
+                value={feeForm.title}
+                onChange={(e) => setFeeForm({ ...feeForm, title: e.target.value })}
+                placeholder="e.g. Tuition, Lunch, Uniform"
+                required
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={`Amount (${currency})`}>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className="input"
+                  value={feeForm.amount}
+                  onChange={(e) => setFeeForm({ ...feeForm, amount: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Class (optional)">
+                <select
+                  className="input"
+                  value={feeForm.class_id}
+                  onChange={(e) => setFeeForm({ ...feeForm, class_id: e.target.value })}
+                >
+                  <option value="">All classes</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <Field label="Term (optional)">
+              <select
+                className="input"
+                value={feeForm.term_id}
+                onChange={(e) => setFeeForm({ ...feeForm, term_id: e.target.value })}
+              >
+                <option value="">Any term</option>
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="flex justify-end">
+              <button type="submit" className="btn-primary" disabled={saving}>
+                {saving ? 'Saving...' : 'Add fee item'}
+              </button>
+            </div>
+          </form>
+        </div>
       </Modal>
 
       <Modal
