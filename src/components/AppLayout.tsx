@@ -10,6 +10,7 @@ import {
   Wallet,
   Briefcase,
   CalendarRange,
+  Megaphone,
   Settings,
   LogOut,
   Sun,
@@ -30,6 +31,7 @@ const navItems = [
   { to: '/fees', label: 'Fees', icon: Wallet },
   { to: '/staff', label: 'Staff', icon: Briefcase },
   { to: '/terms', label: 'Academic Terms', icon: CalendarRange },
+  { to: '/announcements', label: 'Announcements', icon: Megaphone },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

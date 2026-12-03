@@ -167,6 +167,16 @@ export interface Payment {
   created_at: string;
 }
 
+export interface Announcement {
+  id: string;
+  school_id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  created_by: string | null;
+  created_at: string;
+}
+
 export function formatMoney(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat('en', {
