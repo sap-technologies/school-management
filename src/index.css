@@ -44,3 +44,34 @@
     @apply px-4 py-3 text-sm text-slate-700 dark:text-slate-300;
   }
 }
+
+@media print {
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  /* Hide the app chrome: sidebar, top bars, buttons, non-print overlays */
+  aside,
+  nav,
+  .print\:hidden,
+  .fixed {
+    display: none !important;
+  }
+  /* Neutralize the layout offsets the app shell adds */
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .card {
+    border: none !important;
+    box-shadow: none !important;
+    background: white !important;
+    color: black !important;
+  }
+  .print-area table {
+    color: black !important;
+  }
+  .print-area * {
+    color: inherit !important;
+  }
+}

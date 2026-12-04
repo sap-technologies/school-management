@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Wallet, Trash2, ListChecks } from 'lucide-react';
+import { Plus, Wallet, Trash2, ListChecks, FileText } from 'lucide-react';
 import { supabase, formatMoney } from '../lib/supabase';
 import type { FeeStructure, Invoice, Payment, SchoolClass, Student, Term } from '../lib/supabase';
 
@@ -25,6 +25,7 @@ const categoryLabel = (value: string) =>
   FEE_CATEGORIES.find((c) => c.value === value)?.label ?? value.replace('_', ' ');
 import { useAuth } from '../lib/auth';
 import { PageHeader, Spinner, ErrorNote, EmptyState, Modal, Field, StatusBadge } from '../components/ui';
+import FeeReport from '../components/FeeReport';
 
 export default function Fees() {
   const { school, profile } = useAuth();
@@ -40,6 +41,7 @@ export default function Fees() {
   const [invoiceModal, setInvoiceModal] = useState(false);
   const [payModal, setPayModal] = useState<Invoice | null>(null);
   const [feeModal, setFeeModal] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [feeForm, setFeeForm] = useState({ title: '', amount: '', category: 'tuition', class_id: '', term_id: '' });
@@ -233,6 +235,9 @@ export default function Fees() {
             <div className="flex gap-2">
               <button className="btn-secondary" onClick={() => setFeeModal(true)}>
                 <ListChecks className="h-4 w-4" /> Fee items
+              </button>
+              <button className="btn-secondary" onClick={() => setReportOpen(true)}>
+                <FileText className="h-4 w-4" /> Fee report
               </button>
               <button className="btn-primary" onClick={() => setInvoiceModal(true)}>
                 <Plus className="h-4 w-4" /> New invoice
@@ -616,6 +621,16 @@ export default function Fees() {
           </div>
         </form>
       </Modal>
+
+      <FeeReport
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        school={school}
+        invoices={invoices}
+        students={students}
+        classes={classes}
+        terms={terms}
+      />
     </div>
   );
 }
