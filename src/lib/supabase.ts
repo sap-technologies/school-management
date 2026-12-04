@@ -140,6 +140,7 @@ export interface FeeStructure {
   term_id: string | null;
   title: string;
   amount: number;
+  category: string;
   created_at: string;
 }
 
@@ -151,6 +152,7 @@ export interface Invoice {
   total_amount: number;
   paid_amount: number;
   status: 'unpaid' | 'partial' | 'paid';
+  category: string;
   created_at: string;
 }
 

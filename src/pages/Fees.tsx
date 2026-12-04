@@ -2,6 +2,27 @@ import { useEffect, useState } from 'react';
 import { Plus, Wallet, Trash2, ListChecks } from 'lucide-react';
 import { supabase, formatMoney } from '../lib/supabase';
 import type { FeeStructure, Invoice, Payment, SchoolClass, Student, Term } from '../lib/supabase';
+
+const FEE_CATEGORIES = [
+  { value: 'tuition', label: 'Tuition / School fees' },
+  { value: 'requirements', label: 'School requirements' },
+  { value: 'meals', label: 'Meals (lunch, breakfast)' },
+  { value: 'uniform', label: 'Uniform' },
+  { value: 'admission', label: 'Admission' },
+  { value: 'exam_fee', label: 'Exam fees' },
+  { value: 'tour', label: 'Tours / Trips' },
+  { value: 'donation', label: 'Donations' },
+  { value: 'development', label: 'Development fees' },
+  { value: 'loan', label: 'Borrowed loans' },
+  { value: 'transport', label: 'Transport fees' },
+  { value: 'visitation', label: 'Visitation fees' },
+  { value: 'other', label: 'Other' },
+] as const;
+
+type FeeCategory = (typeof FEE_CATEGORIES)[number]['value'];
+
+const categoryLabel = (value: string) =>
+  FEE_CATEGORIES.find((c) => c.value === value)?.label ?? value.replace('_', ' ');
 import { useAuth } from '../lib/auth';
 import { PageHeader, Spinner, ErrorNote, EmptyState, Modal, Field, StatusBadge } from '../components/ui';
 
@@ -21,8 +42,14 @@ export default function Fees() {
   const [feeModal, setFeeModal] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [feeForm, setFeeForm] = useState({ title: '', amount: '', class_id: '', term_id: '' });
-  const [invoiceForm, setInvoiceForm] = useState({ student_id: '', fee_item: '', total_amount: '', term_id: '' });
+  const [feeForm, setFeeForm] = useState({ title: '', amount: '', category: 'tuition', class_id: '', term_id: '' });
+  const [invoiceForm, setInvoiceForm] = useState({
+    student_id: '',
+    fee_item: '',
+    total_amount: '',
+    term_id: '',
+    category: 'tuition' as FeeCategory,
+  });
   const [payForm, setPayForm] = useState({ amount: '', method: 'cash' as Payment['method'], reference: '' });
 
   const canManage =
@@ -72,6 +99,9 @@ export default function Fees() {
     const amount = invoiceForm.fee_item
       ? Number(feeItems.find((f) => f.id === invoiceForm.fee_item)?.amount ?? 0)
       : Number(invoiceForm.total_amount) || 0;
+    const category = invoiceForm.fee_item
+      ? feeItems.find((f) => f.id === invoiceForm.fee_item)?.category ?? 'tuition'
+      : invoiceForm.category;
     const { error: err } = await supabase.from('invoices').insert({
       school_id: school.id,
       student_id: invoiceForm.student_id,
@@ -79,6 +109,7 @@ export default function Fees() {
       total_amount: amount,
       paid_amount: 0,
       status: 'unpaid',
+      category,
     });
     setSaving(false);
     if (err) {
@@ -86,7 +117,7 @@ export default function Fees() {
       return;
     }
     setInvoiceModal(false);
-    setInvoiceForm({ student_id: '', fee_item: '', total_amount: '', term_id: '' });
+    setInvoiceForm({ student_id: '', fee_item: '', total_amount: '', term_id: '', category: 'tuition' });
     void load();
   };
 
@@ -98,6 +129,7 @@ export default function Fees() {
       school_id: school.id,
       title: feeForm.title,
       amount: Number(feeForm.amount) || 0,
+      category: feeForm.category,
       class_id: feeForm.class_id || null,
       term_id: feeForm.term_id || null,
     });
@@ -107,7 +139,7 @@ export default function Fees() {
       return;
     }
     setFeeModal(false);
-    setFeeForm({ title: '', amount: '', class_id: '', term_id: '' });
+    setFeeForm({ title: '', amount: '', category: 'tuition', class_id: '', term_id: '' });
     void load();
   };
 
@@ -172,6 +204,17 @@ export default function Fees() {
   };
   const outstanding = totals.billed - totals.collected;
 
+  const byCategory = FEE_CATEGORIES.map(({ value, label }) => {
+    const rows = invoices.filter((i) => i.category === value);
+    if (rows.length === 0) return null;
+    return {
+      label,
+      billed: rows.reduce((sum, i) => sum + Number(i.total_amount), 0),
+      collected: rows.reduce((sum, i) => sum + Number(i.paid_amount), 0),
+      count: rows.length,
+    };
+  }).filter((x): x is NonNullable<typeof x> => x !== null);
+
   if (loading) {
     return (
       <div className="flex justify-center py-24">
@@ -218,6 +261,36 @@ export default function Fees() {
         </div>
       </div>
 
+      {byCategory.length > 0 && (
+        <div className="card mb-6 p-5">
+          <h3 className="font-semibold text-slate-900 dark:text-white">By fee type</h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-700">
+                  <th className="py-2 text-left font-semibold text-slate-600 dark:text-slate-300">Fee type</th>
+                  <th className="py-2 text-right font-semibold text-slate-600 dark:text-slate-300">Invoices</th>
+                  <th className="py-2 text-right font-semibold text-slate-600 dark:text-slate-300">Billed</th>
+                  <th className="py-2 text-right font-semibold text-slate-600 dark:text-slate-300">Collected</th>
+                  <th className="py-2 text-right font-semibold text-slate-600 dark:text-slate-300">Outstanding</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byCategory.map((row) => (
+                  <tr key={row.label} className="border-b border-slate-100 dark:border-slate-800">
+                    <td className="py-2 text-slate-800 dark:text-slate-200">{row.label}</td>
+                    <td className="py-2 text-right text-slate-500 dark:text-slate-400">{row.count}</td>
+                    <td className="py-2 text-right text-slate-800 dark:text-slate-200">{formatMoney(row.billed, currency)}</td>
+                    <td className="py-2 text-right text-emerald-600 dark:text-emerald-400">{formatMoney(row.collected, currency)}</td>
+                    <td className="py-2 text-right text-red-600 dark:text-red-400">{formatMoney(row.billed - row.collected, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {invoices.length === 0 ? (
         <div className="card">
           <EmptyState
@@ -233,6 +306,7 @@ export default function Fees() {
               <thead className="bg-slate-50 dark:bg-slate-800/60">
                 <tr>
                   <th className="table-head">Student</th>
+                  <th className="table-head">Fee type</th>
                   <th className="table-head">Total</th>
                   <th className="table-head">Paid</th>
                   <th className="table-head">Balance</th>
@@ -247,6 +321,11 @@ export default function Fees() {
                     <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="table-cell font-medium text-slate-900 dark:text-white">
                         {studentName(inv.student_id)}
+                      </td>
+                      <td className="table-cell">
+                        <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {categoryLabel(inv.category)}
+                        </span>
                       </td>
                       <td className="table-cell">{formatMoney(Number(inv.total_amount), currency)}</td>
                       <td className="table-cell">{formatMoney(Number(inv.paid_amount), currency)}</td>
@@ -334,6 +413,20 @@ export default function Fees() {
               ))}
             </select>
           </Field>
+          <Field label="Fee type">
+            <select
+              className="input"
+              value={invoiceForm.fee_item ? '' : invoiceForm.category}
+              onChange={(e) => setInvoiceForm({ ...invoiceForm, category: e.target.value as FeeCategory })}
+              disabled={invoiceForm.fee_item !== ''}
+            >
+              {FEE_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label={`Amount (${currency})`}>
             <input
               type="number"
@@ -380,6 +473,8 @@ export default function Fees() {
                   <div>
                     <p className="text-sm font-medium text-slate-900 dark:text-white">{f.title}</p>
                     <p className="text-xs text-slate-400">
+                      {categoryLabel(f.category)}
+                      {' · '}
                       {f.class_id ? classes.find((c) => c.id === f.class_id)?.name ?? '—' : 'All classes'}
                       {f.term_id ? ` · ${terms.find((t) => t.id === f.term_id)?.name ?? ''}` : ''}
                     </p>
@@ -407,9 +502,22 @@ export default function Fees() {
                 className="input"
                 value={feeForm.title}
                 onChange={(e) => setFeeForm({ ...feeForm, title: e.target.value })}
-                placeholder="e.g. Tuition, Lunch, Uniform"
+                placeholder="e.g. Term 2 Lunch, Sports Uniform"
                 required
               />
+            </Field>
+            <Field label="Fee type">
+              <select
+                className="input"
+                value={feeForm.category}
+                onChange={(e) => setFeeForm({ ...feeForm, category: e.target.value })}
+              >
+                {FEE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={`Amount (${currency})`}>
